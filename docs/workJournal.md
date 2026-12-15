@@ -196,3 +196,13 @@ It now compares names case-insensitively, adds the mise, docker-compose and work
 Autoclose has a caveat. Renovate closes a branch it no longer proposes only when no one else has committed to it. If someone has, it retitles the PR "abandoned" and leaves it open.
 
 To lift the hold: when AWS's runtimes page lists `nodejs26.x` without the preview note, delete the rule and the `validate.yml` block together, then follow P1-99's per-site recipe.
+
+## 2026-12-15 — The leak guard: gitleaks in the shared CI (reddoor-workspace P1-148)
+
+Item 5 of the 12-10 exterior review: none of `.github`, maintenance or the starter had a gitleaks config, and the review found keys in six org repos' history, all but one third-party browser keys copied into page captures or false positives. The step runs inside the required `ci` job, before `pnpm install`, so it sees the repo's own files and never `node_modules`. It scans the working tree on every run and, on a pull request, every commit the PR adds (`HEAD^1..HEAD^2` of GitHub's merge commit, after unshallowing), so a key added and deleted inside one PR still fails it. A separate job would not have been in the required `ci / ci` check.
+
+CI logs on public repos are public, so the step never prints a value: gitleaks runs with `--redact`, without `--verbose`, and only rule, file, line, commit and fingerprint are read out of its JSON report. The gitleaks binary is a pinned release (8.30.1) checked by sha256, not `gitleaks/gitleaks-action`, which needs a paid licence key for an organization's repos.
+
+The allowlist sits inline in `ci.yml`, because a reusable workflow cannot read its own repo's files at the caller's pin; pinning the config with the workflow means one SHA moves both. Every entry names the rules it relaxes (`targetRules`), so a capture path that may hold Google's key from `analytics.js` still fails on an AWS key. Nothing is allowlisted by value. The default rules first flagged 466 findings across the 29 calling repos: 426 were Prismic mock fields named `"key"`, and the rest were made-up test tokens, third-party captures, a Search Console verification token, a Buildout embed token and `curl -u APP_KEY:APP_SECRET` in setup notes. None was a real secret; each was classified by shape and context with its value masked. With the fleet allowlist, all 29 come back clean.
+
+`validate.yml` runs the exact bytes between the markers against six fixture cases, and once more with the allowlist stripped, which must fail the known-public case: otherwise that case would prove nothing.

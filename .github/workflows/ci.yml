@@ -17,6 +17,118 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Leak guard (reddoor-workspace P1-148). Runs before pnpm install, so it
+      # scans the repo's own files and never node_modules. validate.yml in this
+      # repo extracts the shell between the two markers below and runs it
+      # against tests/gitleaks fixtures, so what is tested is these exact bytes.
+      - name: No secrets in the tree or in this PR's commits (gitleaks)
+        run: |
+          # >>> gitleaks-guard >>>
+          set -eu
+          # A key that reaches a commit is public the moment the branch is
+          # pushed to a public repo, and CI logs on public repos are public too.
+          # So this step prints rule, file, line and commit for each finding,
+          # never the value: gitleaks runs with --redact and without --verbose,
+          # and only those four fields are read out of its report.
+          version=8.30.1
+          sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          tmp="${RUNNER_TEMP:-$(mktemp -d)}/gitleaks"
+          mkdir -p "$tmp"
+          curl -sSfL --retry 3 -o "$tmp/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz"
+          echo "${sha256}  $tmp/gitleaks.tar.gz" | sha256sum -c --quiet -
+          tar -xzf "$tmp/gitleaks.tar.gz" -C "$tmp" gitleaks
+          # The fleet's allowlist. Each entry names the rules it relaxes, so a
+          # key of any other kind (AWS, Stripe, a private key) is still caught in
+          # the same file. Never allowlist by value: this file is public. A
+          # repo's own exceptions go in its .gitleaksignore, by fingerprint
+          # (file:rule:line, or commit:file:rule:line), which gitleaks reads
+          # from the repo root.
+          cat > "$tmp/fleet.toml" <<'TOML'
+          title = "reddoorla fleet leak guard"
+          [extend]
+          useDefault = true
+
+          # A field named exactly `key` is an identifier: Prismic slice mocks,
+          # seeded test pages, list keys.
+          [[allowlists]]
+          description = "fields named exactly key"
+          targetRules = ["generic-api-key"]
+          regexTarget = "match"
+          regexes = ['''^"?key"?\s*:\s*["']''']
+
+          # Made-up tokens in tests and recorded fixtures, including svix's
+          # published whsec_ example in maintenance's webhook tests.
+          [[allowlists]]
+          description = "tests and recorded fixtures"
+          targetRules = ["generic-api-key"]
+          paths = ['''(^|/)tests?/''', '''\.(test|spec)\.[cm]?[jt]sx?$''', '''(^|/)[^/]*-recorded\.[cm]?[jt]s$''']
+
+          # Page captures copy third-party pages verbatim: Google's own key in
+          # analytics.js, an old site's Maps embed key, Cloudflare beacon and
+          # reCAPTCHA site keys. Browser keys, public on the page they came from.
+          [[allowlists]]
+          description = "third-party page captures"
+          targetRules = ["generic-api-key", "gcp-api-key"]
+          paths = ['''(^|/)matching/''', '''(^|/)captures/''', '''(^|/)src/routes/dev/blux-frozen/''']
+
+          # Base64 inside a vendored Yarn release looks like a Google key.
+          [[allowlists]]
+          description = "vendored yarn release"
+          targetRules = ["generic-api-key", "gcp-api-key"]
+          paths = ['''(^|/)\.yarn/releases/''']
+
+          # `curl -u APP_KEY:APP_SECRET` in setup notes: placeholders, not values.
+          [[allowlists]]
+          description = "all-caps placeholder credentials"
+          targetRules = ["curl-auth-user"]
+          regexTarget = "match"
+          regexes = ['''-u\s+["']?[A-Z][A-Z0-9_]*:[A-Z][A-Z0-9_]*["']?\s*$''']
+
+          # erp-industrial: the Buildout inventory embed token runs in the browser.
+          [[allowlists]]
+          description = "Buildout embed token"
+          targetRules = ["generic-api-key"]
+          condition = "AND"
+          paths = ['''(^|/)src/routes/(\[\[preview=preview\]\]|buildout-map)/\+page\.svelte$''']
+          regexTarget = "line"
+          regexes = ['''^\s*token:\s*'[0-9a-f-]+',?\s*$''']
+          TOML
+          scan() { # $1 = report name, rest = gitleaks arguments
+            name=$1; shift
+            "$tmp/gitleaks" "$@" --config "$tmp/fleet.toml" --redact --no-banner \
+              --log-level warn --exit-code 0 --report-format json \
+              --report-path "$tmp/$name.json" >/dev/null
+          }
+          scan tree dir .
+          set -- "$tmp/tree.json"
+          # On a pull request the checkout is GitHub's merge commit: its first
+          # parent is the base, its second the PR's head. Scan every commit the
+          # PR adds, so a key added and then deleted inside the PR is caught too.
+          if git rev-parse -q --verify HEAD^2 >/dev/null 2>&1; then
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+              git fetch -q --no-tags --unshallow origin
+            fi
+            scan commits git . --log-opts="HEAD^1..HEAD^2"
+            set -- "$@" "$tmp/commits.json"
+          fi
+          found=$(jq -s 'add | length' "$@")
+          if [ "$found" -eq 0 ]; then
+            echo "gitleaks: no secrets found"
+            exit 0
+          fi
+          {
+            echo "### gitleaks: $found possible secret(s)"
+            echo
+            echo "Values are withheld. Remove the secret, rotate it if it was ever pushed, or add the finding's fingerprint to .gitleaksignore if it is public by design."
+            echo
+            echo "| Rule | File | Line | Commit |"
+            echo "|---|---|---|---|"
+            jq -r -s 'add | .[] | "| \(.RuleID) | \(.File) | \(.StartLine) | \(.Commit[0:12] // "") |"' "$@"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/stderr}"
+          jq -r -s 'add | .[] | "::error file=\(.File),line=\(.StartLine)::gitleaks \(.RuleID), value withheld (fingerprint \(.Fingerprint))"' "$@"
+          exit 1
+          # <<< gitleaks-guard <<<
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

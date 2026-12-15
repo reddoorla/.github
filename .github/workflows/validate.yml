@@ -220,3 +220,38 @@ jobs:
           [ "$bad" -ne 0 ] || { echo "::error::guard passed a repo with .svelte files and no config"; exit 1; }
           [ "$good" -eq 0 ] || { echo "::error::guard rejected a repo that HAS a config"; exit 1; }
           echo "guard: rejects config-less ($bad), accepts configured ($good)"
+
+  # Proves the gitleaks leak guard in ci.yml on known-bad and known-public
+  # inputs (reddoor-workspace P1-148). The keys it plants are generated at run
+  # time, so no key-shaped string is ever committed here. A guard that never
+  # failed would pass every repo; one with no allowlist would fail every repo.
+  gitleaks-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: The guard shipped in ci.yml fails on planted keys and passes known-public ones
+        run: |
+          sed -n '/# >>> gitleaks-guard >>>/,/# <<< gitleaks-guard <<</p' \
+            .github/workflows/ci.yml | sed 's/^          //' > "$RUNNER_TEMP/gitleaks-guard.sh"
+          test -s "$RUNNER_TEMP/gitleaks-guard.sh" || { echo "::error::gitleaks-guard markers not found in ci.yml"; exit 1; }
+          git config --global user.email ci@example.invalid
+          git config --global user.name ci
+          bash tests/gitleaks/test-guard.sh "$RUNNER_TEMP/gitleaks-guard.sh"
+      - name: Without its allowlist, the guard fails the known-public fixture
+        # The instrument check: if the allowlist were not what passes case 1,
+        # case 1 would prove nothing.
+        run: |
+          sed -n '/# >>> gitleaks-guard >>>/,/# <<< gitleaks-guard <<</p' \
+            .github/workflows/ci.yml | sed 's/^          //' \
+            | sed '/^\[\[allowlists\]\]$/,/^TOML$/{/^TOML$/!d}' > "$RUNNER_TEMP/no-allowlist.sh"
+          grep -q '^\[\[allowlists\]\]' "$RUNNER_TEMP/no-allowlist.sh" && { echo "::error::allowlist not stripped"; exit 1; }
+          git config --global user.email ci@example.invalid
+          git config --global user.name ci
+          if bash tests/gitleaks/test-guard.sh "$RUNNER_TEMP/no-allowlist.sh" > "$RUNNER_TEMP/out.txt" 2>&1; then
+            cat "$RUNNER_TEMP/out.txt"
+            echo "::error::every case passed with no allowlist: the known-public fixture exercises nothing"
+            exit 1
+          fi
+          grep -q '^FAIL known-public keys in allowlisted places pass' "$RUNNER_TEMP/out.txt" || {
+            cat "$RUNNER_TEMP/out.txt"; echo "::error::stripping the allowlist did not fail the known-public case"; exit 1; }
+          echo "without the allowlist the known-public case fails, as it must"
