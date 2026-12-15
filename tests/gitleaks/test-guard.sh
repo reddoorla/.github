@@ -16,7 +16,7 @@ mkrepo() { # fresh repo with the known-public fixture tree
 run() { # $1 expected exit, $2 label, $3 value that must not be printed,
         # $4 "| rule | file |" the failure must name (so a crash cannot pass)
   summary=$(mktemp)
-  out=$(GITHUB_STEP_SUMMARY="$summary" bash "$guard" 2>&1); rc=$?
+  out=$(GITHUB_STEP_SUMMARY="$summary" bash -eo pipefail "$guard" 2>&1); rc=$?  # as Actions runs it
   out="$out
 $(cat "$summary")"
   if [ "$rc" -ne "$1" ]; then echo "FAIL $2: exit $rc, wanted $1"; echo "$out" | tail -5; fail=1; return; fi

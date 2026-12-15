@@ -29,7 +29,8 @@ jobs:
           # pushed to a public repo, and CI logs on public repos are public too.
           # So this step prints rule, file, line and commit for each finding,
           # never the value: gitleaks runs with --redact and without --verbose,
-          # and only those four fields are read out of its report.
+          # and only those fields, plus gitleaks' value-free fingerprint, are read
+          # out of its report.
           version=8.30.1
           sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
           tmp="${RUNNER_TEMP:-$(mktemp -d)}/gitleaks"
@@ -106,7 +107,9 @@ jobs:
           scan tree dir .
           set -- "$tmp/tree.json"
           # On a pull request the checkout is GitHub's merge commit: its first
-          # parent is the base, its second the PR's head. Scan every commit the
+          # parent is the base, its second the PR's head. A push of a merge
+          # commit (a merge-button merge, staging to main) takes this path too
+          # and scans the merged range, at the cost of one unshallow. Scan every commit the
           # PR adds, so a key added and then deleted inside the PR is caught too.
           # The checkout is shallow, so HEAD^2 does not resolve until the
           # history is fetched: count the merge commit's parents instead.
