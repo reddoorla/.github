@@ -43,26 +43,29 @@ jobs:
           # the same file. Never allowlist by value: this file is public. A
           # repo's own exceptions go in its .gitleaksignore, by fingerprint
           # (file:rule:line, or commit:file:rule:line), which gitleaks reads
-          # from the repo root.
+          # from the repo root. gitleaks also skips any line carrying the
+          # comment `gitleaks:allow`; a reviewer should treat that comment as
+          # an exception as serious as a .gitleaksignore entry.
           cat > "$tmp/fleet.toml" <<'TOML'
           title = "reddoorla fleet leak guard"
           [extend]
           useDefault = true
 
-          # A field named exactly `key` is an identifier: Prismic slice mocks,
-          # seeded test pages, list keys.
+          # In a Prismic slice mock a field named exactly `key` is a slice id.
           [[allowlists]]
-          description = "fields named exactly key"
+          description = "slice ids in Prismic mocks"
           targetRules = ["generic-api-key"]
+          condition = "AND"
+          paths = ['''^src/lib/slices/[^/]+/mocks\.json$''']
           regexTarget = "match"
-          regexes = ['''^"?key"?\s*:\s*["']''']
+          regexes = ['''^"?key"?\s*:\s*"''']
 
           # Made-up tokens in tests and recorded fixtures, including svix's
           # published whsec_ example in maintenance's webhook tests.
           [[allowlists]]
           description = "tests and recorded fixtures"
           targetRules = ["generic-api-key"]
-          paths = ['''(^|/)tests?/''', '''\.(test|spec)\.[cm]?[jt]sx?$''', '''(^|/)[^/]*-recorded\.[cm]?[jt]s$''']
+          paths = ['''^tests?/''', '''\.(test|spec)\.[cm]?[jt]sx?$''', '''-recorded\.[cm]?[jt]s$''']
 
           # Page captures copy third-party pages verbatim: Google's own key in
           # analytics.js, an old site's Maps embed key, Cloudflare beacon and
@@ -70,13 +73,13 @@ jobs:
           [[allowlists]]
           description = "third-party page captures"
           targetRules = ["generic-api-key", "gcp-api-key"]
-          paths = ['''(^|/)matching/''', '''(^|/)captures/''', '''(^|/)src/routes/dev/blux-frozen/''']
+          paths = ['''^matching/''', '''^captures/''', '''^src/routes/dev/blux-frozen/''']
 
           # Base64 inside a vendored Yarn release looks like a Google key.
           [[allowlists]]
           description = "vendored yarn release"
           targetRules = ["generic-api-key", "gcp-api-key"]
-          paths = ['''(^|/)\.yarn/releases/''']
+          paths = ['''^\.yarn/releases/''']
 
           # `curl -u APP_KEY:APP_SECRET` in setup notes: placeholders, not values.
           [[allowlists]]
@@ -90,7 +93,7 @@ jobs:
           description = "Buildout embed token"
           targetRules = ["generic-api-key"]
           condition = "AND"
-          paths = ['''(^|/)src/routes/(\[\[preview=preview\]\]|buildout-map)/\+page\.svelte$''']
+          paths = ['''^src/routes/(\[\[preview=preview\]\]|buildout-map)/\+page\.svelte$''']
           regexTarget = "line"
           regexes = ['''^\s*token:\s*'[0-9a-f-]+',?\s*$''']
           TOML
@@ -105,7 +108,9 @@ jobs:
           # On a pull request the checkout is GitHub's merge commit: its first
           # parent is the base, its second the PR's head. Scan every commit the
           # PR adds, so a key added and then deleted inside the PR is caught too.
-          if git rev-parse -q --verify HEAD^2 >/dev/null 2>&1; then
+          # The checkout is shallow, so HEAD^2 does not resolve until the
+          # history is fetched: count the merge commit's parents instead.
+          if [ "$(git cat-file -p HEAD 2>/dev/null | grep -c '^parent ' || true)" -ge 2 ]; then
             if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
               git fetch -q --no-tags --unshallow origin
             fi
@@ -124,9 +129,9 @@ jobs:
             echo
             echo "| Rule | File | Line | Commit |"
             echo "|---|---|---|---|"
-            jq -r -s 'add | .[] | "| \(.RuleID) | \(.File) | \(.StartLine) | \(.Commit[0:12] // "") |"' "$@"
+            jq -r -s 'add | .[] | "| \(.RuleID) | \(.File | gsub("[[:cntrl:]|`]"; "?")) | \(.StartLine) | \(.Commit[0:12] // "") |"' "$@"
           } >> "${GITHUB_STEP_SUMMARY:-/dev/stderr}"
-          jq -r -s 'add | .[] | "::error file=\(.File),line=\(.StartLine)::gitleaks \(.RuleID), value withheld (fingerprint \(.Fingerprint))"' "$@"
+          jq -r -s 'add | .[] | "::error file=\(.File | gsub("[[:cntrl:],:%]"; "?")),line=\(.StartLine)::gitleaks \(.RuleID), value withheld (fingerprint \(.Fingerprint | gsub("[[:cntrl:]%]"; "?")))"' "$@"
           exit 1
           # <<< gitleaks-guard <<<
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
