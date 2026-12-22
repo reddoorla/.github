@@ -12,8 +12,10 @@ Three things worth knowing before editing:
 - **A change here ships fleet-wide, but only to repos that move their pin.**
   Site repos pin `uses: reddoorla/.github/.github/workflows/ci.yml@<40-hex>`
   with the tag in a trailing comment, so a change is not live anywhere until it
-  is tagged and the call sites are updated. Sites are currently spread across
-  several tags.
+  is tagged and the call sites are updated. Count the pins before assuming
+  where the fleet is: on 2026-12-22 all 29 calling repos pinned v1.4.2, and
+  `main` was two commits ahead of it (the gitleaks step, #49), so that step ran
+  nowhere.
 - **`validate.yml` is the only CI this repo has**, and it runs on every PR: it
   fails on any third-party `uses:` that is not digest-pinned to a 40-hex commit,
   and it parses `renovate-config.json` to assert that every automerge rule
