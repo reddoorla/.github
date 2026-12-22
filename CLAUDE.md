@@ -13,7 +13,7 @@ Three things worth knowing before editing:
   Site repos pin `uses: reddoorla/.github/.github/workflows/ci.yml@<40-hex>`
   with the tag in a trailing comment, so a change is not live anywhere until it
   is tagged and the call sites are updated. Count the pins before assuming
-  where the fleet is: on 2026-12-22 all 29 calling repos pinned v1.4.2, a tag
+  where the fleet is: on 2026-12-22 all 32 calling repos pinned v1.4.2, a tag
   cut 2026-09-09, and `main` was 16 commits ahead of it. Two `ci.yml` steps
   merged since then ran nowhere: the Prettier/Svelte guard (#34) and the
   gitleaks step (#49).
