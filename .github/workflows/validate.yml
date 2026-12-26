@@ -75,8 +75,8 @@ jobs:
             const reaches = (r, t) => (r.matchUpdateTypes == null ? [t] : [].concat(r.matchUpdateTypes)).includes(t);
             const immediateFor = (t) => {
               const set = rules.filter((r) => "prCreation" in r && reaches(r, t));
-              const first = set.findIndex((r) => r.prCreation === "immediate" && !scoped(r));
-              return first !== -1 && set.slice(first).every((r) => r.prCreation === "immediate");
+              const last = set.findLastIndex((r) => r.prCreation === "immediate" && !scoped(r));
+              return last !== -1 && set.slice(last).every((r) => r.prCreation === "immediate");
             };
             const notGrouped = ["minor", "patch"].filter((t) => !immediateFor(t));
             if (["not-pending", "status-success"].includes(cfg.prCreation) && notGrouped.length)

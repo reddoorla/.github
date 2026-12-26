@@ -217,7 +217,7 @@ Review round 2 was clean: minors only. Its reviewer also ran a real fork-PR shap
 
 ## 2026-12-26 — The minor/patch prCreation guard checks each type the way the majors guard does (reddoorla/reddoor-maintenance#1713)
 
-The code is the patch reddoor-maintenance has carried since 2026-11-09 (`docs/patches/2026-11-09-github-renovate-minor-patch-guard-per-type.patch`, P1-82), applied unchanged. A session was refused access to this repo that day, so it waited for the operator to apply it. The patch's own journal entry no longer applies cleanly here, so this one replaces it, with its table measured again today.
+The code is the patch reddoor-maintenance has carried since 2026-11-09 (`docs/patches/2026-11-09-github-renovate-minor-patch-guard-per-type.patch`, P1-82), with one word changed after review. A session was refused access to this repo that day, so it waited for the operator to apply it. The patch's own journal entry no longer applies cleanly here, so this one replaces it, with its table measured again today.
 
 The 2026-10-21 guard in `validate.yml` read only the last rule that listed `minor` or `patch` in `matchUpdateTypes`, and asked it to list both. A typeless `{ "prCreation": "not-pending" }` placed before the majors rule reaches minor and patch, so the grouped PR goes back to the drought, and the step printed OK. In the other direction, an unscoped immediate rule for `["major", "minor"]` changes nothing for either type, and the step failed, naming the wrong rule. The guard now asks of each of `minor` and `patch` what the 10-24 guard asks of `major`: an unscoped `immediate` rule must reach the type, and no later rule may set any other `prCreation` for it. The majors guard calls the same helper (`immediateFor`), so the two cannot drift apart.
 
@@ -237,5 +237,9 @@ The step was pulled out of `validate.yml` and run under Node against ten presets
 | later scoped immediate `minor` rule | OK | OK | **FAIL** |
 | later scoped not-pending `patch` rule | FAIL | FAIL | FAIL |
 | rule split into unscoped `minor` and `patch` rules | OK | OK | **FAIL** |
+
+The review found one false failure that `main` does not have: a scoped not-pending rule that a later unscoped immediate rule overrides. Renovate's own `applyPackageRules` gives `immediate` there, and the patch, which started from the first unscoped immediate rule, failed it. The guard now starts from the last one (`findLastIndex`), the one change to the patch, and the ten rows above still hold.
+
+Two shapes get past both guards, and are left: a pattern in `matchUpdateTypes` (`["!major"]`, `["/^(minor|patch)$/"]`), and a rule that nests its setting under `"minor": {}`. The preset uses neither.
 
 Four mutations of the new code each turned at least one row wrong: a typeless rule reaching no type (both typeless rows pass), only the last rule for a type counting (the later scoped immediate rule fails), a scoped immediate rule counting (the scoped rule passes), and only `minor` checked (both `patch` rows pass).
