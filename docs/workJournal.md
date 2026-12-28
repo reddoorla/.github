@@ -214,3 +214,32 @@ Review round 2 was clean: minors only. Its reviewer also ran a real fork-PR shap
 ## 2026-12-22 — CLAUDE.md no longer says the fleet is spread across several tags (#52; Reddoor-wide review, slice F01)
 
 `CLAUDE.md` said "Sites are currently spread across several tags." Measured today from a shallow clone of each calling repo's default branch: all 32 callers pin `ci.yml@c714d9e`, v1.4.2: 28 site repos and reddoor-website, plus the three starters. (reddoor-md-pdf does not call it. The 12-15 entry above counted 30 callers; today's count is by reading each repo's `ci.yml`.) The sentence was true once and now sends a reader looking for a spread that is not there. What is true and worth saying instead: `main` is 16 commits ahead of the newest tag, which was cut 2026-09-09. Two `ci.yml` steps merged since have no tag, so no repo runs them: the Prettier/Svelte guard (#34) and the gitleaks step (#49, merged 12-15). (A belief corrected while writing this entry: the first draft of the `CLAUDE.md` line said two commits and named only #49; `git log v1.4.2..origin/main` says 16.) For the gitleaks step, tagging v1.5.0 and moving the pins is the open half of reddoor-workspace P1-148. The line now gives the dated count and tells the reader to count again. Docs only. Finding F01-01 and F01-13 in reddoor-workspace `audits/2026-12-22-reddoor-wide-review/F01/`.
+
+## 2026-12-26 — The minor/patch prCreation guard checks each type the way the majors guard does (reddoorla/reddoor-maintenance#1713)
+
+The code is the patch reddoor-maintenance has carried since 2026-11-09 (`docs/patches/2026-11-09-github-renovate-minor-patch-guard-per-type.patch`, P1-82), with one word changed after review. A session was refused access to this repo that day, so it waited for the operator to apply it. The patch's own journal entry no longer applies cleanly here, so this one replaces it, with its table measured again today.
+
+The 2026-10-21 guard in `validate.yml` read only the last rule that listed `minor` or `patch` in `matchUpdateTypes`, and asked it to list both. A typeless `{ "prCreation": "not-pending" }` placed before the majors rule reaches minor and patch, so the grouped PR goes back to the drought, and the step printed OK. In the other direction, an unscoped immediate rule for `["major", "minor"]` changes nothing for either type, and the step failed, naming the wrong rule. The guard now asks of each of `minor` and `patch` what the 10-24 guard asks of `major`: an unscoped `immediate` rule must reach the type, and no later rule may set any other `prCreation` for it. The majors guard calls the same helper (`immediateFor`), so the two cannot drift apart.
+
+A belief corrected in November and still true: the issue says the typeless override, appended at the end, printed OK. It fails, but in the majors guard, because a typeless rule reaches `major` too. The hole is real only when the typeless rule sits before the majors rule.
+
+The step was pulled out of `validate.yml` and run under Node against ten presets built from today's `renovate-config.json`. The patched guard gave every expected answer; `main`'s (`103fbdb`) gave four wrong ones:
+
+| Preset | Want | Patched | `main` |
+|---|---|---|---|
+| unchanged | OK | OK | OK |
+| typeless not-pending appended | FAIL | FAIL | FAIL (majors guard) |
+| typeless not-pending before the majors rule | FAIL | FAIL | **OK** |
+| majors rule widened to `["major", "minor"]` | OK | OK | **FAIL** |
+| string `"patch"` not-pending appended | FAIL | FAIL | FAIL (TypeError) |
+| minor/patch rule removed | FAIL | FAIL | FAIL |
+| minor/patch rule scoped to one package | FAIL | FAIL | FAIL |
+| later scoped immediate `minor` rule | OK | OK | **FAIL** |
+| later scoped not-pending `patch` rule | FAIL | FAIL | FAIL |
+| rule split into unscoped `minor` and `patch` rules | OK | OK | **FAIL** |
+
+The review found one false failure that `main` does not have: a scoped not-pending rule that a later unscoped immediate rule overrides. Renovate's own `applyPackageRules` gives `immediate` there, and the patch, which started from the first unscoped immediate rule, failed it. The guard now starts from the last one (`findLastIndex`), the one change to the patch, and the ten rows above still hold.
+
+Two shapes get past both guards, and are left: a pattern in `matchUpdateTypes` (`["!major"]`, `["/^(minor|patch)$/"]`), and a rule that nests its setting under `"minor": {}`. The preset uses neither.
+
+Four mutations of the new code each turned at least one row wrong: a typeless rule reaching no type (both typeless rows pass), only the last rule for a type counting (the later scoped immediate rule fails), a scoped immediate rule counting (the scoped rule passes), and only `minor` checked (both `patch` rows pass).

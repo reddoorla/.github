@@ -66,12 +66,21 @@ jobs:
             // A run that pushes a branch with no PR returns before PR creation unless prCreation is immediate, and the
             // grouped branch gets one in-window run a week, which nearly always pushes. 19 of 25 repos had no grouped PR
             // opened from 2026-09-22 to 2026-10-21 (reddoor-workspace decision 2026-10-21-2218).
-            // Later rules win, so the LAST rule that sets prCreation for minor or patch decides, and it must be unscoped.
+            // Later rules win, so for each of minor and patch an unscoped immediate rule must reach it, and no later rule may set
+            // any other prCreation for it. A rule without matchUpdateTypes reaches every update type, and matchUpdateTypes may
+            // be a string. Checked per type (reddoor-maintenance#1713): the 10-21 guard read only the last rule that LISTED minor
+            // or patch, so a typeless { prCreation: "not-pending" } between it and the majors rule passed, and an unscoped immediate rule for
+            // ["major", "minor"] after it failed for not listing patch.
             const scoped = (r) => Object.keys(r).some((k) => k.startsWith("match") && k !== "matchUpdateTypes");
-            const lastPrCreation = rules.filter((r) => "prCreation" in r && (r.matchUpdateTypes ?? []).some((t) => ["minor", "patch"].includes(t))).at(-1);
-            const groupedImmediate = !!lastPrCreation && lastPrCreation.prCreation === "immediate" && !scoped(lastPrCreation) && ["minor", "patch"].every((t) => lastPrCreation.matchUpdateTypes.includes(t));
-            if (["not-pending", "status-success"].includes(cfg.prCreation) && !groupedImmediate)
-              throw new Error("no unscoped minor/patch rule with prCreation:immediate under prCreation:" + cfg.prCreation + ": the grouped PR cannot open on the run that pushes it (2026-10-21)");
+            const reaches = (r, t) => (r.matchUpdateTypes == null ? [t] : [].concat(r.matchUpdateTypes)).includes(t);
+            const immediateFor = (t) => {
+              const set = rules.filter((r) => "prCreation" in r && reaches(r, t));
+              const last = set.findLastIndex((r) => r.prCreation === "immediate" && !scoped(r));
+              return last !== -1 && set.slice(last).every((r) => r.prCreation === "immediate");
+            };
+            const notGrouped = ["minor", "patch"].filter((t) => !immediateFor(t));
+            if (["not-pending", "status-success"].includes(cfg.prCreation) && notGrouped.length)
+              throw new Error("no unscoped " + notGrouped.join(" or ") + " rule with prCreation:immediate, or a later rule sets another prCreation for it, under prCreation:" + cfg.prCreation + ": the grouped PR cannot open on the run that pushes it (2026-10-21, #1713)");
             // Under group:allNonMajor one never-automerge package holds the whole grouped branch, so each hold needs a
             // minor/patch group of exactly its packages. A package held but left out of the group holds all-minor-patch again.
             const names = (r) => JSON.stringify([...r.matchPackageNames].sort());
@@ -87,12 +96,8 @@ jobs:
             // they carry no release timestamp, so under minimumReleaseAge they are never branched, and made immediate they
             // open behind a stability status that never clears and take an hourly PR slot ahead of both grouped PRs
             // (reddoor-workspace decision 2026-10-24-1436).
-            // matchUpdateTypes may be a string, and a rule without it reaches every update type.
-            const reaches = (r, t) => (r.matchUpdateTypes == null ? [t] : [].concat(r.matchUpdateTypes)).includes(t);
-            const majorRules = rules.filter((r) => "prCreation" in r && reaches(r, "major"));
-            const firstMajorImmediate = majorRules.findIndex((r) => r.prCreation === "immediate" && !scoped(r));
-            const majorImmediate = firstMajorImmediate !== -1 && majorRules.slice(firstMajorImmediate).every((r) => r.prCreation === "immediate");
-            if (["not-pending", "status-success"].includes(cfg.prCreation) && !majorImmediate)
+            // The same check as minor and patch above (immediateFor).
+            if (["not-pending", "status-success"].includes(cfg.prCreation) && !immediateFor("major"))
               throw new Error("no unscoped major rule with prCreation:immediate under prCreation:" + cfg.prCreation + ": a new major PR cannot open on the run that pushes it (#1688)");
             const digestImmediate = cfg.prCreation === "immediate" || cfg.digest?.prCreation === "immediate" ||
               rules.some((r) => r.prCreation === "immediate" && reaches(r, "digest"));
