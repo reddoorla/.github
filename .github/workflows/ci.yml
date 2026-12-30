@@ -191,7 +191,24 @@ jobs:
       # depend on out of the critical path.
       - name: Drop the Chrome apt source (Playwright brings its own browser)
         run: sudo rm -f /etc/apt/sources.list.d/google-chrome.list
-      - run: pnpm exec playwright install --with-deps chromium
+      # A slow Ubuntu mirror could hold this step for as long as the job lasts: on
+      # 2026-12-26 it took 2 minutes in medical-solutions-of-texas and a WebKit
+      # install beside it took 28. So the Azure mirror is dropped, each attempt
+      # gets 5 minutes, and there are three of them, as in reddoor-maintenance's
+      # own ci.yml. A killed install can leave apt-get holding its lock, hence the
+      # pkill. validate.yml's browser-install job runs these lines.
+      - name: Install Chromium
+        timeout-minutes: 20
+        run: |
+          # >>> browser-install >>>
+          sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt || true
+          for attempt in 1 2 3; do
+            timeout 300 pnpm exec playwright install --with-deps chromium && exit 0
+            echo "::warning::playwright install attempt $attempt failed or passed 300s"
+            sudo pkill -KILL -x apt-get || true
+          done
+          exit 1
+          # <<< browser-install <<<
       - run: pnpm exec reddoor-maint audit --only a11y --fail-on-violations
       - name: Test (if present)
         run: |

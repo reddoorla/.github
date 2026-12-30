@@ -243,3 +243,11 @@ The review found one false failure that `main` does not have: a scoped not-pendi
 Two shapes get past both guards, and are left: a pattern in `matchUpdateTypes` (`["!major"]`, `["/^(minor|patch)$/"]`), and a rule that nests its setting under `"minor": {}`. The preset uses neither.
 
 Four mutations of the new code each turned at least one row wrong: a typeless rule reaching no type (both typeless rows pass), only the last rule for a type counting (the later scoped immediate rule fails), a scoped immediate rule counting (the scoped rule passes), and only `minor` checked (both `patch` rows pass).
+
+## 2026-12-30 — The shared CI's browser install has a time limit and tries three times
+
+`ci.yml` installed Chromium with one bare `playwright install --with-deps chromium`. Nothing limited it, so a slow Ubuntu mirror could hold a site's CI for as long as the job lasts. On 2026-12-26 it took 2 minutes in medical-solutions-of-texas, and a WebKit install beside it took 28. The step now does what reddoor-maintenance's own `ci.yml` does: it drops the Azure mirror, gives each attempt 5 minutes, and makes three attempts.
+
+`validate.yml`'s new `browser-install` job lifts the lines out of `ci.yml` and runs them with a stand-in `pnpm` that succeeds, fails or hangs. The old line fails three of its four cases. Removing the limit, or ending on `exit 0`, turns it red. The real install and the mirror edit are not covered: they run for the first time in a site that pins the new tag.
+
+No site gets this at merge. All of them pin v1.4.2, so it needs a tag and a bump of each site's pin, which will also bring the Prettier/Svelte guard (#34) and the gitleaks step (#49).

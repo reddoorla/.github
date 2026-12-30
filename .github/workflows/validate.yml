@@ -260,3 +260,15 @@ jobs:
           grep -q '^FAIL known-public keys in allowlisted places pass' "$RUNNER_TEMP/out.txt" || {
             cat "$RUNNER_TEMP/out.txt"; echo "::error::stripping the allowlist did not fail the known-public case"; exit 1; }
           echo "without the allowlist the known-public case fails, as it must"
+
+  # Proves the browser install in ci.yml cuts a hung attempt off and tries again.
+  browser-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: The install shipped in ci.yml retries, and gives up after three
+        run: |
+          sed -n '/# >>> browser-install >>>/,/# <<< browser-install <<</p' \
+            .github/workflows/ci.yml | sed 's/^          //' > "$RUNNER_TEMP/browser-install.sh"
+          test -s "$RUNNER_TEMP/browser-install.sh" || { echo "::error::browser-install markers not found in ci.yml"; exit 1; }
+          bash tests/browser-install/test-install.sh "$RUNNER_TEMP/browser-install.sh"
