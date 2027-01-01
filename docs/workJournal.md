@@ -251,3 +251,5 @@ Four mutations of the new code each turned at least one row wrong: a typeless ru
 `validate.yml`'s new `browser-install` job lifts the lines out of `ci.yml` and runs them with a stand-in `pnpm` that succeeds, fails or hangs. The old line fails three of its four cases. Removing the limit, or ending on `exit 0`, turns it red. The real install and the mirror edit are not covered: they run for the first time in a site that pins the new tag.
 
 No site gets this at merge. All of them pin v1.4.2, so it needs a tag and a bump of each site's pin, which will also bring the Prettier/Svelte guard (#34) and the gitleaks step (#49).
+
+**An independent review on 2027-01-01** found no fault in the step and one gap in its test: the stand-in `sudo` always succeeded, so the `|| true` after `pkill` could go unnoticed. Without it, a failed download with no `apt-get` left running would end the step after one attempt. The stand-in now fails, and losing the guard turns three of the four cases red. Left as it is: `pkill` stops `apt-get` but not a `dpkg` caught mid-unpack, which could in theory spoil the next attempt. Nobody has seen that happen.

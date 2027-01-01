@@ -5,7 +5,8 @@ set -u
 script=$1
 work=$(mktemp -d)
 mkdir "$work/bin"
-printf '#!/bin/sh\nexit 0\n' > "$work/bin/sudo"
+# sudo fails, as pkill does when no apt-get is left to kill. That must not end the step.
+printf '#!/bin/sh\nexit 1\n' > "$work/bin/sudo"
 # Attempt N behaves as word N of $PLAN: ok, fail or hang.
 cat > "$work/bin/pnpm" <<'STUB'
 #!/bin/sh
